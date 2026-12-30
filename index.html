@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Word Sprouts">
+<meta name="theme-color" content="#eef8f1">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Word Sprouts</title>
+<meta name="claude:search" content="Word Sprouts is a spelling and letter game for young children who are learning to read. A child picks the first letter of a pictured word or builds three-letter words with big tiles. A grown-ups screen shows progress history. It is a bright, simple phonics and word tile game.">
+<style>
+:root{--bg:#eef8f1;--card:#fff;--ink:#1d3b2f;--accent:#ff8a3d;--tile:#ffd966;--good:#2e9e62}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.4 ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif;text-align:center}
+main{max-width:560px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none}
+h1{margin:8px 0;font-size:34px}
+button{font:inherit;font-weight:800;color:var(--ink);border:0;border-radius:20px;background:var(--card);box-shadow:0 5px 0 #0002;padding:14px 20px;cursor:pointer;touch-action:manipulation}
+button:active{transform:translateY(3px);box-shadow:0 2px 0 #0002}
+button:focus-visible{outline:4px solid var(--accent)}
+.big{display:block;width:100%;margin:14px 0;font-size:24px;padding:22px}
+.row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:18px 0}
+.pic{font-size:120px;line-height:1.2;background:var(--card);border-radius:32px;padding:10px;margin:14px 0}
+.tile,.slot{width:76px;height:84px;font-size:46px;padding:0;border-radius:18px}
+.tile{background:var(--tile)}
+.tile:disabled{opacity:.25}
+.slot{border:4px dashed #9bbfab;display:grid;place-items:center;font-weight:800}
+.slot.full{border-style:solid;border-color:var(--good);background:var(--card)}
+.wiggle{animation:w .4s}@keyframes w{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+#msg{min-height:1.6em;font-size:24px;font-weight:800}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:16px;margin:10px 0;font-size:16px}
+td,th{padding:8px}
+.note{font-size:14px;opacity:.75}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const WORDS={cat:"🐱",sun:"☀️",pig:"🐷",dog:"🐶",hat:"🎩",bus:"🚌",bed:"🛏️",cup:"🥤",fox:"🦊",hen:"🐔",bug:"🐛",pan:"🍳",map:"🗺️",box:"📦",pen:"🖊️",bat:"🦇",cow:"🐮",bee:"🐝",ant:"🐜",egg:"🥚",key:"🔑",car:"🚗",owl:"🦉",nut:"🥜"};
+// Level 2 skips words whose first letter does not make its usual sound
+const FIRST=Object.keys(WORDS).filter(w=>!["owl","egg","ant"].includes(w));
+const ROUND=6,app=document.getElementById("app");
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+let history=store.get("ws-history",{}),pending=store.get("ws-pending",{}),db=null,tts=null,S=null,cloud="connecting";
+
+/* ---------- saving ---------- */
+let chain=Promise.resolve();
+function save(r){
+  const copy=JSON.parse(JSON.stringify(r));
+  history[r.id]=copy;pending[r.id]=copy;
+  store.set("ws-history",history);store.set("ws-pending",pending);flush();
+}
+function flush(){
+  if(!db)return;
+  chain=chain.then(async()=>{
+    for(const [id,r] of Object.entries(pending)){
+      try{await db.collection("rounds").doc(id).set(r);if(pending[id]===r)delete pending[id];cloud="saved"}
+      catch{cloud="device";break}
+    }
+    store.set("ws-pending",pending);
+  });
+}
+(async()=>{
+  if(!window.claude?.use){cloud="device";return}
+  claude.use("tts").then(t=>tts=t).catch(()=>{});
+  try{db=await claude.use("db")}catch{}
+  if(!db){cloud="device";return}
+  db.collection("rounds").orderBy("at","desc").limit(500).onSnapshot(s=>{
+    s.docs.forEach(d=>{const r=d.data();if(!pending[r.id])history[r.id]=r});
+    cloud="saved";store.set("ws-history",history);
+    if(app.dataset.view==="parents")parents();
+  },()=>{cloud="device"});
+  flush();
+})();
+
+/* ---------- sound ---------- */
+function local(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=.8;u.lang="en-US";speechSynthesis.speak(u)}catch{}}
+function say(t){if(tts)tts.speak(t,{rate:.85,language:"en"}).catch(e=>{if(e?.code==="not_granted"){tts=null;local(t)}});else local(t)}
+
+/* ---------- screens ---------- */
+function el(html,view){app.innerHTML=html;app.dataset.view=view}
+const on=(id,f)=>document.getElementById(id).onclick=f;
+const shuffle=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
+const rounds=()=>Object.values(history).sort((a,b)=>b.at-a.at);
+const stars=()=>rounds().reduce((n,r)=>n+r.words.length,0);
+function home(){
+  S=null;
+  el(`<h1>🌱 Word Sprouts</h1><p>⭐ ${stars()} stars grown</p>
+  <button class="big" id="a">🔤 First letter</button><button class="big" id="b">🧩 Build the word</button>
+  <button id="p">Grown-ups</button>`,"home");
+  on("a",()=>start(2));on("b",()=>start(3));on("p",parents);
+}
+function stats(){
+  const m={};
+  rounds().slice().reverse().forEach(r=>r.words.forEach(x=>{const s=m[x.w]??={n:0,ok:0,last:true};s.n++;if(!x.miss)s.ok++;s.last=!x.miss}));
+  return m;
+}
+function pick(level){
+  const m=stats(),pool=level===2?FIRST:Object.keys(WORDS);
+  const again=shuffle(pool.filter(w=>m[w]&&!m[w].last)).slice(0,2);
+  const fresh=shuffle(pool.filter(w=>!again.includes(w))).sort((a,b)=>(m[a]?.n||0)-(m[b]?.n||0));
+  return shuffle(again.concat(fresh).slice(0,ROUND));
+}
+function start(level){
+  const at=Date.now();
+  S={list:pick(level),i:0,r:{id:"r"+at+Math.random().toString(36).slice(2,6),at,level,words:[]}};
+  turn();
+}
+const prompt=(w,l)=>l===2?`${w}. What letter does ${w} start with?`:`Let's spell ${w}.`;
+function turn(){
+  const w=S.list[S.i],level=S.r.level;let pos=0,miss=0,done=false,wrong=0;
+  const abc="abcdefghijklmnopqrstuvwxyz".split("").filter(c=>!w.includes(c)&&!"ckq".includes(c));
+  const letters=level===2?shuffle([w[0],...shuffle(abc).slice(0,2)]):shuffle([...w,...shuffle(abc).slice(0,2)]);
+  const need=level===2?1:w.length;
+  el(`<div class="row" style="justify-content:space-between;margin:0"><button id="h">🏠</button><span>${S.i+1} of ${S.list.length}</span><button id="s" aria-label="Hear it">🔊</button></div>
+  <div class="pic" role="img" aria-label="${w}">${WORDS[w]}</div>
+  <div class="row">${[...w].map((c,i)=>`<div class="slot ${level===2&&i?"full":""}" id="k${i}">${level===2&&i?c.toUpperCase():""}</div>`).join("")}</div>
+  <div id="msg" aria-live="polite"></div>
+  <div class="row">${letters.map((c,i)=>`<button class="tile" id="t${i}">${c.toUpperCase()}</button>`).join("")}</div>
+  <button id="n">💡 Help</button>`,"play");
+  const msg=document.getElementById("msg");
+  on("h",home);on("s",()=>say(prompt(w,level)));
+  on("n",()=>{if(done)return;miss=1;const c=w[pos];say(`Look for the letter ${c.toUpperCase()}.`);wig(letters.indexOf(c))});
+  const wig=i=>{const b=document.getElementById("t"+i);b.classList.remove("wiggle");void b.offsetWidth;b.classList.add("wiggle")};
+  letters.forEach((c,i)=>on("t"+i,()=>{
+    if(done)return;
+    if(c!==w[pos]){miss=1;wrong++;wig(i);msg.textContent="Try again!";say(`That is ${c.toUpperCase()}. Listen: ${w}.`);
+      if(wrong>=2)setTimeout(()=>{if(!done)wig(letters.indexOf(w[pos]))},500);return}
+    const slot=document.getElementById("k"+pos);slot.textContent=c.toUpperCase();slot.classList.add("full");
+    document.getElementById("t"+i).disabled=true;pos++;wrong=0;
+    if(pos<need){msg.textContent="";say(c.toUpperCase());return}
+    done=true;msg.textContent="🌟 You did it!";say(`Yay! ${w}!`);
+    S.r.words.push({w,miss});save(S.r);
+    const cur=S;setTimeout(()=>{if(S!==cur)return;++S.i<S.list.length?turn():finish()},1800);
+  }));
+  say(prompt(w,level));
+}
+function finish(){
+  const n=S.r.words.length;
+  el(`<h1>🌻 Great growing!</h1><div class="pic">${"⭐".repeat(n).replace(/(⭐{3})/g,"$1<br>")}</div>
+  <button class="big" id="a">Play again</button><button class="big" id="h">Home</button>`,"done");
+  const l=S.r.level;on("a",()=>start(l));on("h",home);say("Great job! You finished!");
+}
+function parents(){
+  S=null;const all=rounds(),m=stats(),words=all.flatMap(r=>r.words),ok=words.filter(x=>!x.miss).length;
+  const practice=Object.keys(m).filter(w=>WORDS[w]&&!m[w].last);
+  const note={saved:"History is saved online with this game.",device:"History is saved on this iPad.",connecting:"Connecting to saved history…"}[cloud];
+  el(`<div class="row"><button id="h">🏠 Home</button></div><h2>Progress</h2>
+  <p>${all.length} rounds · ${words.length} words · ${words.length?Math.round(100*ok/words.length):0}% right first time</p>
+  <p><b>Practice next:</b> ${practice.length?practice.map(w=>WORDS[w]+" "+w).join(", "):"nothing yet"}</p>
+  <table><tr><th>When</th><th>Game</th><th>First try</th></tr>${all.slice(0,50).map(r=>`<tr><td>${new Date(Number(r.at)).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}</td><td>${r.level===2?"First letter":"Build"}</td><td>${r.words.filter(x=>!x.miss).length} of ${r.words.length}</td></tr>`).join("")}</table>
+  <p class="note">${note}</p>`,"parents");
+  on("h",home);
+}
+navigator.storage?.persist?.();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+home();
+</script>
+</body>
+</html>
