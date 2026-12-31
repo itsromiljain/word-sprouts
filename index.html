@@ -39,8 +39,10 @@ td,th{padding:8px}
 <main id="app"></main>
 <script>
 const WORDS={cat:"🐱",sun:"☀️",pig:"🐷",dog:"🐶",hat:"🎩",bus:"🚌",bed:"🛏️",cup:"🥤",fox:"🦊",hen:"🐔",bug:"🐛",pan:"🍳",map:"🗺️",box:"📦",pen:"🖊️",bat:"🦇",cow:"🐮",bee:"🐝",ant:"🐜",egg:"🥚",key:"🔑",car:"🚗",owl:"🦉",nut:"🥜"};
+const MORE={2:{frog:"🐸",crab:"🦀",drum:"🥁",flag:"🚩",milk:"🥛",fish:"🐟",duck:"🦆",ship:"🚢"},3:{cake:"🎂",moon:"🌙",tree:"🌳",star:"⭐",book:"📖",ball:"⚽",rain:"🌧️",boat:"⛵"}};
+const BASE=Object.keys(WORDS);Object.assign(WORDS,MORE[2],MORE[3]);
 // Level 2 skips words whose first letter does not make its usual sound
-const FIRST=Object.keys(WORDS).filter(w=>!["owl","egg","ant"].includes(w));
+const FIRST=BASE.filter(w=>!["owl","egg","ant"].includes(w));
 const ROUND=6,app=document.getElementById("app");
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let history=store.get("ws-history",{}),pending=store.get("ws-pending",{}),db=null,tts=null,S=null,cloud="connecting";
@@ -85,6 +87,29 @@ const on=(id,f)=>document.getElementById(id).onclick=f;
 const shuffle=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
 const rounds=()=>Object.values(history).sort((a,b)=>b.at-a.at);
 const stars=()=>rounds().reduce((n,r)=>n+r.words.length,0);
+function backup(name,data){
+  const f=new File([JSON.stringify(data)],name,{type:"application/json"});
+  if(navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=name;a.click();
+}
+function pickFile(done){
+  const i=document.createElement("input");i.type="file";i.accept=".json,application/json";
+  i.onchange=async()=>{try{done(JSON.parse(await i.files[0].text()))}catch{alert("That file is not a backup for this game.")}};
+  i.click();
+}
+let LV=store.get("ws-lv",{2:{l:1,up:0},3:{l:1,up:0}});
+function levelUp(game,first){
+  const x=LV[game];let up=false;
+  if(first>=5){if(++x.up>=2&&x.l<3){x.l++;x.up=0;up=true}}else{x.up=0;if(first<=2&&x.l>1)x.l--}
+  store.set("ws-lv",LV);return up;
+}
+function restore(b){
+  if(b?.app!=="word-sprouts")throw 0;
+  for(const r of Object.values(b.history||{}))if(/^r\w+$/.test(r.id)&&Number(r.at)&&!history[r.id])
+    history[r.id]={id:r.id,at:Number(r.at),level:r.level===2?2:3,words:(r.words||[]).filter(x=>Object.hasOwn(WORDS,x.w)).map(x=>({w:x.w,miss:x.miss?1:0}))};
+  for(const g of [2,3]){const l=Math.min(3,Number(b.lv?.[g]?.l)||1);if(l>LV[g].l)LV[g]={l,up:0}}
+  store.set("ws-history",history);store.set("ws-lv",LV);parents();
+}
 function home(){
   S=null;
   el(`<h1>🌱 Word Sprouts</h1><p>⭐ ${stars()} stars grown</p>
@@ -98,7 +123,7 @@ function stats(){
   return m;
 }
 function pick(level){
-  const m=stats(),pool=level===2?FIRST:Object.keys(WORDS);
+  const m=stats(),d=LV[level].l,pool=level===2?FIRST:d===1?BASE:Object.keys(MORE[d]);
   const again=shuffle(pool.filter(w=>m[w]&&!m[w].last)).slice(0,2);
   const fresh=shuffle(pool.filter(w=>!again.includes(w))).sort((a,b)=>(m[a]?.n||0)-(m[b]?.n||0));
   return shuffle(again.concat(fresh).slice(0,ROUND));
@@ -112,7 +137,7 @@ const prompt=(w,l)=>l===2?`${w}. What letter does ${w} start with?`:`Let's spell
 function turn(){
   const w=S.list[S.i],level=S.r.level;let pos=0,miss=0,done=false,wrong=0;
   const abc="abcdefghijklmnopqrstuvwxyz".split("").filter(c=>!w.includes(c)&&!"ckq".includes(c));
-  const letters=level===2?shuffle([w[0],...shuffle(abc).slice(0,2)]):shuffle([...w,...shuffle(abc).slice(0,2)]);
+  const letters=level===2?shuffle([w[0],...shuffle(abc).slice(0,LV[2].l+1)]):shuffle([...w,...shuffle(abc).slice(0,2)]);
   const need=level===2?1:w.length;
   el(`<div class="row" style="justify-content:space-between;margin:0"><button id="h">🏠</button><span>${S.i+1} of ${S.list.length}</span><button id="s" aria-label="Hear it">🔊</button></div>
   <div class="pic" role="img" aria-label="${w}">${WORDS[w]}</div>
@@ -122,12 +147,13 @@ function turn(){
   <button id="n">💡 Help</button>`,"play");
   const msg=document.getElementById("msg");
   on("h",home);on("s",()=>say(prompt(w,level)));
-  on("n",()=>{if(done)return;miss=1;const c=w[pos];say(`Look for the letter ${c.toUpperCase()}.`);wig(letters.indexOf(c))});
+  on("n",()=>{if(done)return;miss=1;const c=w[pos];say(`Look for the letter ${c.toUpperCase()}.`);wig(spot(c))});
+  const spot=c=>letters.findIndex((x,i)=>x===c&&!document.getElementById("t"+i).disabled);
   const wig=i=>{const b=document.getElementById("t"+i);b.classList.remove("wiggle");void b.offsetWidth;b.classList.add("wiggle")};
   letters.forEach((c,i)=>on("t"+i,()=>{
     if(done)return;
     if(c!==w[pos]){miss=1;wrong++;wig(i);msg.textContent="Try again!";say(`That is ${c.toUpperCase()}. Listen: ${w}.`);
-      if(wrong>=2)setTimeout(()=>{if(!done)wig(letters.indexOf(w[pos]))},500);return}
+      if(wrong>=2)setTimeout(()=>{if(!done)wig(spot(w[pos]))},500);return}
     const slot=document.getElementById("k"+pos);slot.textContent=c.toUpperCase();slot.classList.add("full");
     document.getElementById("t"+i).disabled=true;pos++;wrong=0;
     if(pos<need){msg.textContent="";say(c.toUpperCase());return}
@@ -138,8 +164,8 @@ function turn(){
   say(prompt(w,level));
 }
 function finish(){
-  const n=S.r.words.length;
-  el(`<h1>🌻 Great growing!</h1><div class="pic">${"⭐".repeat(n).replace(/(⭐{3})/g,"$1<br>")}</div>
+  const n=S.r.words.length,up=levelUp(S.r.level,S.r.words.filter(x=>!x.miss).length);
+  el(`<h1>🌻 Great growing!</h1>${up?"<h2>🎉 New level unlocked!</h2>":""}<div class="pic">${"⭐".repeat(n).replace(/(⭐{3})/g,"$1<br>")}</div>
   <button class="big" id="a">Play again</button><button class="big" id="h">Home</button>`,"done");
   const l=S.r.level;on("a",()=>start(l));on("h",home);say("Great job! You finished!");
 }
@@ -150,9 +176,9 @@ function parents(){
   el(`<div class="row"><button id="h">🏠 Home</button></div><h2>Progress</h2>
   <p>${all.length} rounds · ${words.length} words · ${words.length?Math.round(100*ok/words.length):0}% right first time</p>
   <p><b>Practice next:</b> ${practice.length?practice.map(w=>WORDS[w]+" "+w).join(", "):"nothing yet"}</p>
-  <table><tr><th>When</th><th>Game</th><th>First try</th></tr>${all.slice(0,50).map(r=>`<tr><td>${new Date(Number(r.at)).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}</td><td>${r.level===2?"First letter":"Build"}</td><td>${r.words.filter(x=>!x.miss).length} of ${r.words.length}</td></tr>`).join("")}</table>
+  <p>Levels: First letter ${LV[2].l} · Build ${LV[3].l}</p><div class="row"><button id="bk">💾 Backup</button><button id="rs">📂 Restore</button></div><table><tr><th>When</th><th>Game</th><th>First try</th></tr>${all.slice(0,50).map(r=>`<tr><td>${new Date(Number(r.at)).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}</td><td>${r.level===2?"First letter":"Build"}</td><td>${r.words.filter(x=>!x.miss).length} of ${r.words.length}</td></tr>`).join("")}</table>
   <p class="note">${note}</p>`,"parents");
-  on("h",home);
+  on("h",home);on("bk",()=>backup("word-sprouts-backup.json",{app:"word-sprouts",history,lv:LV}));on("rs",()=>pickFile(restore));
 }
 navigator.storage?.persist?.();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
