@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
 <title>Word Sprouts</title>
-<meta name="claude:search" content="Word Sprouts is a spelling and letter game for young children who are learning to read. A child picks the first letter of a pictured word or builds three-letter words with big tiles. A grown-ups screen shows progress history. It is a bright, simple phonics and word tile game.">
+<meta name="claude:search" content="Word Sprouts is a spelling and letter game for young children who are learning to read. A child picks the first letter of a pictured word or builds three- and four-letter words with big tiles. A grown-ups screen shows progress history. It is a bright, simple phonics and word tile game.">
 <style>
 :root{--bg:#eef8f1;--card:#fff;--ink:#1d3b2f;--accent:#ff8a3d;--tile:#ffd966;--good:#2e9e62}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -33,14 +33,18 @@ button:focus-visible{outline:4px solid var(--accent)}
 table{width:100%;border-collapse:collapse;background:var(--card);border-radius:16px;margin:10px 0;font-size:16px}
 td,th{padding:8px}
 .note{font-size:14px;opacity:.75}
+@media(max-width:400px){.tile,.slot{width:66px;height:74px;font-size:40px}}
 </style>
 </head>
 <body>
 <main id="app"></main>
 <script>
 const WORDS={cat:"🐱",sun:"☀️",pig:"🐷",dog:"🐶",hat:"🎩",bus:"🚌",bed:"🛏️",cup:"🥤",fox:"🦊",hen:"🐔",bug:"🐛",pan:"🍳",map:"🗺️",box:"📦",pen:"🖊️",bat:"🦇",cow:"🐮",bee:"🐝",ant:"🐜",egg:"🥚",key:"🔑",car:"🚗",owl:"🦉",nut:"🥜"};
-const MORE={2:{frog:"🐸",crab:"🦀",drum:"🥁",flag:"🚩",milk:"🥛",fish:"🐟",duck:"🦆",ship:"🚢"},3:{cake:"🎂",moon:"🌙",tree:"🌳",star:"⭐",book:"📖",ball:"⚽",rain:"🌧️",boat:"⛵"}};
-const BASE=Object.keys(WORDS);Object.assign(WORDS,MORE[2],MORE[3]);
+// Four-letter words by level: 1 sound it out, 2 letter teams (oo, ee, ar), 3 silent e and tricky vowels
+const FOUR={1:{frog:"🐸",crab:"🦀",drum:"🥁",flag:"🚩",milk:"🥛",fish:"🐟",duck:"🦆",ship:"🚢",sock:"🧦",tent:"⛺",gift:"🎁",bell:"🔔",sled:"🛷",swan:"🦢",ring:"💍",lock:"🔒",corn:"🌽",wolf:"🐺"},
+2:{moon:"🌙",tree:"🌳",star:"⭐",book:"📖",ball:"⚽",rain:"🌧️",boat:"⛵",leaf:"🍃",goat:"🐐",bear:"🐻",door:"🚪",foot:"🦶",deer:"🦌",coat:"🧥",bird:"🐦",pear:"🍐",soap:"🧼",seal:"🦭"},
+3:{cake:"🎂",bike:"🚲",kite:"🪁",rose:"🌹",bone:"🦴",nose:"👃",dice:"🎲",five:"5️⃣",nine:"9️⃣",fire:"🔥",rice:"🍚",lion:"🦁",kiwi:"🥝",taco:"🌮"}};
+const BASE=Object.keys(WORDS);Object.assign(WORDS,FOUR[1],FOUR[2],FOUR[3]);
 // Level 2 skips words whose first letter does not make its usual sound
 const FIRST=BASE.filter(w=>!["owl","egg","ant"].includes(w));
 const ROUND=6,app=document.getElementById("app");
@@ -98,6 +102,8 @@ function pickFile(done){
   i.click();
 }
 let LV=store.get("ws-lv",{2:{l:1,up:0},3:{l:1,up:0}});
+// Four-letter words used to be levels 2 and 3 of Build, so carry that level over
+LV[4]??={l:LV[3].l,up:0};
 function levelUp(game,first){
   const x=LV[game];let up=false;
   if(first>=5){if(++x.up>=2&&x.l<3){x.l++;x.up=0;up=true}}else{x.up=0;if(first<=2&&x.l>1)x.l--}
@@ -106,16 +112,16 @@ function levelUp(game,first){
 function restore(b){
   if(b?.app!=="word-sprouts")throw 0;
   for(const r of Object.values(b.history||{}))if(/^r\w+$/.test(r.id)&&Number(r.at)&&!history[r.id])
-    history[r.id]={id:r.id,at:Number(r.at),level:r.level===2?2:3,words:(r.words||[]).filter(x=>Object.hasOwn(WORDS,x.w)).map(x=>({w:x.w,miss:x.miss?1:0}))};
-  for(const g of [2,3]){const l=Math.min(3,Number(b.lv?.[g]?.l)||1);if(l>LV[g].l)LV[g]={l,up:0}}
+    history[r.id]={id:r.id,at:Number(r.at),level:[2,4].includes(r.level)?r.level:3,words:(r.words||[]).filter(x=>Object.hasOwn(WORDS,x.w)).map(x=>({w:x.w,miss:x.miss?1:0}))};
+  for(const g of [2,3,4]){const l=Math.min(3,Number((b.lv?.[g]??b.lv?.[3])?.l)||1);if(l>LV[g].l)LV[g]={l,up:0}}
   store.set("ws-history",history);store.set("ws-lv",LV);parents();
 }
 function home(){
   S=null;
   el(`<h1>🌱 Word Sprouts</h1><p>⭐ ${stars()} stars grown</p>
-  <button class="big" id="a">🔤 First letter</button><button class="big" id="b">🧩 Build the word</button>
+  <button class="big" id="a">🔤 First letter</button><button class="big" id="b">🧩 Build 3 letters</button><button class="big" id="c">🚀 Build 4 letters</button>
   <button id="p">Grown-ups</button>`,"home");
-  on("a",()=>start(2));on("b",()=>start(3));on("p",parents);
+  on("a",()=>start(2));on("b",()=>start(3));on("c",()=>start(4));on("p",parents);
 }
 function stats(){
   const m={};
@@ -123,8 +129,9 @@ function stats(){
   return m;
 }
 function pick(level){
-  const m=stats(),d=LV[level].l,pool=level===2?FIRST:d===1?BASE:Object.keys(MORE[d]);
-  const again=shuffle(pool.filter(w=>m[w]&&!m[w].last)).slice(0,2);
+  const m=stats(),d=LV[level].l,pool=level===2?FIRST:level===3?BASE:Object.keys(FOUR[d]);
+  const seen=level===4?[1,2,3].slice(0,d).flatMap(n=>Object.keys(FOUR[n])):pool;
+  const again=shuffle(seen.filter(w=>m[w]&&!m[w].last)).slice(0,2);
   const fresh=shuffle(pool.filter(w=>!again.includes(w))).sort((a,b)=>(m[a]?.n||0)-(m[b]?.n||0));
   return shuffle(again.concat(fresh).slice(0,ROUND));
 }
@@ -137,7 +144,7 @@ const prompt=(w,l)=>l===2?`${w}. What letter does ${w} start with?`:`Let's spell
 function turn(){
   const w=S.list[S.i],level=S.r.level;let pos=0,miss=0,done=false,wrong=0;
   const abc="abcdefghijklmnopqrstuvwxyz".split("").filter(c=>!w.includes(c)&&!"ckq".includes(c));
-  const letters=level===2?shuffle([w[0],...shuffle(abc).slice(0,LV[2].l+1)]):shuffle([...w,...shuffle(abc).slice(0,2)]);
+  const letters=level===2?shuffle([w[0],...shuffle(abc).slice(0,LV[2].l+1)]):shuffle([...w,...shuffle(abc).slice(0,LV[level].l+1)]);
   const need=level===2?1:w.length;
   el(`<div class="row" style="justify-content:space-between;margin:0"><button id="h">🏠</button><span>${S.i+1} of ${S.list.length}</span><button id="s" aria-label="Hear it">🔊</button></div>
   <div class="pic" role="img" aria-label="${w}">${WORDS[w]}</div>
@@ -176,7 +183,7 @@ function parents(){
   el(`<div class="row"><button id="h">🏠 Home</button></div><h2>Progress</h2>
   <p>${all.length} rounds · ${words.length} words · ${words.length?Math.round(100*ok/words.length):0}% right first time</p>
   <p><b>Practice next:</b> ${practice.length?practice.map(w=>WORDS[w]+" "+w).join(", "):"nothing yet"}</p>
-  <p>Levels: First letter ${LV[2].l} · Build ${LV[3].l}</p><div class="row"><button id="bk">💾 Backup</button><button id="rs">📂 Restore</button></div><table><tr><th>When</th><th>Game</th><th>First try</th></tr>${all.slice(0,50).map(r=>`<tr><td>${new Date(Number(r.at)).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}</td><td>${r.level===2?"First letter":"Build"}</td><td>${r.words.filter(x=>!x.miss).length} of ${r.words.length}</td></tr>`).join("")}</table>
+  <p>Levels: First letter ${LV[2].l} · 3 letters ${LV[3].l} · 4 letters ${LV[4].l}</p><div class="row"><button id="bk">💾 Backup</button><button id="rs">📂 Restore</button></div><table><tr><th>When</th><th>Game</th><th>First try</th></tr>${all.slice(0,50).map(r=>`<tr><td>${new Date(Number(r.at)).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}</td><td>${r.level===2?"First letter":(r.words[0]?.w.length||3)+" letters"}</td><td>${r.words.filter(x=>!x.miss).length} of ${r.words.length}</td></tr>`).join("")}</table>
   <p class="note">${note}</p>`,"parents");
   on("h",home);on("bk",()=>backup("word-sprouts-backup.json",{app:"word-sprouts",history,lv:LV}));on("rs",()=>pickFile(restore));
 }
